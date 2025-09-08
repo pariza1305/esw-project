@@ -6,9 +6,10 @@ from sentence_transformers import SentenceTransformer
 
 # --------- CONFIG ---------
 PDF_FILE = "Tutorial_4.pdf"   # Change to your PDF path
-CHUNK_SIZE = 2000            # Max characters per chunk
-TOP_K = 3                    # Number of chunks to retrieve per query
+CHUNK_SIZE = 2000             # Max characters per chunk
+TOP_K = 3                     # Number of chunks to retrieve per query
 EMBEDDING_MODEL = "all-MiniLM-L6-v2"  # Hugging Face model
+MODEL_NAME = "llama3.1"       # Ollama model
 # --------------------------
 
 # Initialize Hugging Face embedding model
@@ -25,10 +26,7 @@ def extract_text(pdf_path):
     return text
 
 def chunk_text(text, max_chars=2000):
-    chunks = []
-    for i in range(0, len(text), max_chars):
-        chunks.append(text[i:i+max_chars])
-    return chunks
+    return [text[i:i+max_chars] for i in range(0, len(text), max_chars)]
 
 # --------- Embeddings ---------
 def embed_text(text):
@@ -50,15 +48,33 @@ def retrieve_chunks(query, index, chunks, top_k=3):
     D, I = index.search(query_vector, top_k)
     return [chunks[i] for i in I[0]]
 
-# --------- Query LLaMA via Ollama ---------
-def query_llama(context, question):
-    prompt = f"Context from PDF:\n{context}\n\nQuestion: {question}"
-    result = subprocess.run(
-        ["ollama", "run", "llama3.1"],
-        input=prompt.encode(),
-        stdout=subprocess.PIPE
+# --------- Query LLaMA via Ollama (Streaming) ---------
+def query_llama_stream(context, question, model_name=MODEL_NAME):
+    prompt = f"Context from PDF:\n{context}\n\nQuestion: {question}\n"
+
+    process = subprocess.Popen(
+        ["ollama", "run", model_name],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1
     )
-    return result.stdout.decode()
+
+    # Send prompt
+    process.stdin.write(prompt)
+    process.stdin.close()
+
+    # Nicely formatted streaming output
+    print("\n" + "="*60)
+    print("🤖 Answer (streaming):")
+    print("="*60)
+
+    for line in process.stdout:
+        print(line, end="", flush=True)
+
+    print("\n" + "="*60 + "\n")
+    process.wait()
 
 # --------- Main Workflow ---------
 def main():
@@ -80,8 +96,7 @@ def main():
             break
         relevant_chunks = retrieve_chunks(question, index, chunks, TOP_K)
         context = "\n\n".join(relevant_chunks)
-        answer = query_llama(context, question)
-        print("\n[ANSWER]\n", answer)
+        query_llama_stream(context, question)
 
 if __name__ == "__main__":
     main()

@@ -2,14 +2,16 @@ import os
 import easyocr
 import faiss
 import numpy as np
+import subprocess
 from sentence_transformers import SentenceTransformer
 
 # -----------------------------
 # CONFIG
 # -----------------------------
-IMAGE_PATH = "osn.png"  # path to your single image
-CHUNK_SIZE = 500          # number of words per chunk
-TOP_K = 3                 # number of relevant chunks to retrieve per query
+IMAGE_PATH = "osn.png"   # path to your single image
+CHUNK_SIZE = 500         # number of words per chunk
+TOP_K = 3                # number of relevant chunks to retrieve per query
+MODEL_NAME = "llama3.1"  # Ollama model to query
 
 # -----------------------------
 # STEP 1: Extract text from image
@@ -17,7 +19,7 @@ TOP_K = 3                 # number of relevant chunks to retrieve per query
 reader = easyocr.Reader(['en'])
 result = reader.readtext(IMAGE_PATH, detail=0)  # detail=0 returns only text
 text = " ".join(result)
-print("Extracted text:\n", text)
+print("✅ Extracted text:\n", text)
 
 # -----------------------------
 # STEP 2: Split text into chunks
@@ -43,7 +45,7 @@ index = faiss.IndexFlatL2(dimension)
 index.add(embeddings.astype('float32'))
 
 # -----------------------------
-# STEP 5: Query function
+# STEP 5: Query function (retrieve context)
 # -----------------------------
 def query_index(query, index, model, chunks, top_k=TOP_K):
     query_vec = model.encode([query]).astype('float32')
@@ -52,11 +54,42 @@ def query_index(query, index, model, chunks, top_k=TOP_K):
     return " ".join(relevant_chunks)
 
 # -----------------------------
-# STEP 6: Example query loop
+# STEP 6: Stream answer from Ollama
+# -----------------------------
+def query_llama_stream(context, question, model_name=MODEL_NAME):
+    prompt = f"Context from image:\n{context}\n\nQuestion: {question}\n"
+
+    process = subprocess.Popen(
+        ["ollama", "run", model_name],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        bufsize=1
+    )
+
+    # Send prompt
+    process.stdin.write(prompt)
+    process.stdin.close()
+
+    # Nicely formatted output
+    print("\n" + "="*60)
+    print("🤖 Answer (streaming):")
+    print("="*60)
+
+    # Stream response line by line
+    for line in process.stdout:
+        print(line, end="", flush=True)
+
+    print("\n" + "="*60 + "\n")
+    process.wait()
+
+# -----------------------------
+# STEP 7: Example query loop
 # -----------------------------
 while True:
     query = input("\nEnter your question (or 'exit' to quit): ")
     if query.lower() == 'exit':
         break
-    answer = query_index(query, index, model, chunks)
-    print("\nAnswer context:\n", answer)
+    context = query_index(query, index, model, chunks)
+    query_llama_stream(context, query)
